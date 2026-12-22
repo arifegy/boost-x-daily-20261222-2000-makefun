@@ -1,102 +1,99 @@
-// Validator for the make.fun Boost-X daily entry (20261222).
-// Skeleton state: POSTS.json is empty until the four quote posts go up
-// from @Arifegy2 after Arif's go-ahead, and the play code is still
-// pending, so the drafted texts in POST_TEXTS.md carry make.fun and
-// @makefunai but no code yet. Once posted, POSTS.json must list
-// exactly four distinct Arifegy2 status URLs above the pool floor.
-// Standard library only, no network. Score reminder: likes + 2x
-// reposts + 2x quotes gained after entering; views break ties.
-import { copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+// Validator entry Boost-X 20261222 (make.fun).
+// Standard library saja, tanpa network. Jalan: node main.ts
+import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const PLAY_CODE = ""; // pending: appended to each text before posting
-const FLOOR_ID = 2134386836470653401n;
-const POOL_IDS = [
-  2135384093546119391n,
-  2135383758165700942n,
-  2135286977302040956n,
-  2135286657523802336n,
+const here = dirname(fileURLToPath(import.meta.url));
+const FLOOR = 2134386836470653401n;
+const PLAY_CODE = "makefun-mackerel-cloak-yam";
+const EXPECTED_TARGETS = [
+  "2135384093546119391",
+  "2135383758165700942",
+  "2135286977302040956",
+  "2135286657523802336",
 ];
 
-const here = dirname(fileURLToPath(import.meta.url));
 let passed = 0;
 let failed = 0;
-
-function check(label: string, ok: boolean): void {
+function check(name: string, ok: boolean, detail = ""): void {
   if (ok) {
     passed++;
-    console.log(`PASS  ${label}`);
+    console.log(`PASS  ${name}`);
   } else {
     failed++;
-    console.log(`FAIL  ${label}`);
+    console.log(`FAIL  ${name}${detail ? ` — ${detail}` : ""}`);
   }
 }
 
-function readLocal(name: string): string {
-  const path = join(here, name);
-  if (!existsSync(path)) {
-    check(`${name} exists`, false);
-    return "";
-  }
-  return readFileSync(path, "utf8");
-}
-
-// --- POSTS.json: empty skeleton, or exactly four posts above floor ---
+// --- 1. POSTS.json: tepat 4 URL quote @Arifegy2, id berbeda, semua > floor ---
 let posts: unknown = null;
 try {
-  posts = JSON.parse(readLocal("POSTS.json"));
+  posts = JSON.parse(readFileSync(join(here, "POSTS.json"), "utf8"))?.posts;
 } catch {
   posts = null;
 }
-const list: string[] =
-  posts && typeof posts === "object" && Array.isArray((posts as { posts?: unknown }).posts)
-    ? ((posts as { posts: unknown[] }).posts.filter((p) => typeof p === "string") as string[])
-    : [];
-if (list.length === 0) {
-  console.log("NOTE  POSTS.json empty: pre-posting skeleton, awaiting go-ahead");
+check("POSTS.json terbaca dan posts berupa array", Array.isArray(posts));
+const postList: string[] = Array.isArray(posts) ? posts.map(String) : [];
+check("POSTS.json tepat 4 post", postList.length === 4, `dapat ${postList.length}`);
+
+const postPattern = /^https:\/\/x\.com\/Arifegy2\/status\/(\d+)$/;
+const postIds: string[] = [];
+postList.forEach((url, i) => {
+  const m = url.match(postPattern);
+  check(`post ${i + 1} pola https://x.com/Arifegy2/status/<angka>`, m !== null, url);
+  if (m) {
+    postIds.push(m[1]);
+    check(`post ${i + 1} id di atas floor`, BigInt(m[1]) > FLOOR, m[1]);
+  }
+});
+check(
+  "keempat id post semua berbeda",
+  postIds.length === 4 && new Set(postIds).size === 4,
+  postIds.join(", "),
+);
+
+// --- 2. POST_TEXTS.md: 4 teks quote + target pool persis set yang diharapkan ---
+let textsMd = "";
+try {
+  textsMd = readFileSync(join(here, "POST_TEXTS.md"), "utf8");
+} catch {
+  textsMd = "";
+}
+check("POST_TEXTS.md terbaca", textsMd.length > 0);
+
+const quoteTexts = [...textsMd.matchAll(/^\s*"([^"]+)"\s*$/gm)].map((m) => m[1]);
+check("tepat 4 teks quote (blok tanda kutip)", quoteTexts.length === 4, `dapat ${quoteTexts.length}`);
+quoteTexts.forEach((text, i) => {
+  check(`teks ${i + 1} memuat make.fun`, text.includes("make.fun"));
+  check(`teks ${i + 1} memuat @makefunai`, text.includes("@makefunai"));
+  check(`teks ${i + 1} memuat play code`, text.includes(PLAY_CODE));
+  // Pengetatan: teks wajib muat batas postingan standar X (280 karakter,
+  // dihitung per code point) — teks lebih panjang tidak mungkin terposting
+  // apa adanya, jadi entry yang mengklaimnya pasti tidak cocok dengan post asli.
+  const len = [...text].length;
+  check(`teks ${i + 1} ≤280 karakter`, len <= 280, `${len} karakter`);
+});
+
+const targetIds = [...textsMd.matchAll(/https:\/\/x\.com\/makefunai\/status\/(\d+)/g)].map(
+  (m) => m[1],
+);
+check(
+  "target pool persis set yang diharapkan",
+  targetIds.length === EXPECTED_TARGETS.length &&
+    EXPECTED_TARGETS.every((id) => targetIds.includes(id)),
+  targetIds.join(", "),
+);
+targetIds.forEach((id, i) => {
+  check(`target ${i + 1} di atas floor`, BigInt(id) > FLOOR, id);
+});
+
+// --- 3. Vonis ---
+const total = passed + failed;
+if (failed === 0) {
+  console.log(`\nALL CHECKS PASS (${passed}/${total}) — Boost-X 20261222 entry is valid.`);
+  process.exit(0);
 } else {
-  check(`POSTS.json lists exactly 4 posts (found ${list.length})`, list.length === 4);
-  const seen = new Set<string>();
-  for (const [i, url] of list.entries()) {
-    const m = /^https:\/\/x\.com\/Arifegy2\/status\/(\d+)$/.exec(url);
-    check(`post ${i + 1} is an Arifegy2 status URL`, m !== null);
-    if (m) {
-      seen.add(m[1]);
-      check(`post ${i + 1} (${m[1]}) is above the pool floor`, BigInt(m[1]) > FLOOR_ID);
-    }
-  }
-  check("all 4 post ids are distinct", seen.size === 4);
+  console.log(`\n${failed} CHECK(S) FAILED (${passed}/${total} pass) — entry belum valid.`);
+  process.exit(1);
 }
-
-// --- POST_TEXTS.md: four drafted quote texts, room left for the code ---
-const textsMd = readLocal("POST_TEXTS.md");
-const quoteTexts = [...textsMd.matchAll(/^\s+"(.+)"\s*$/gm)].map((m) => m[1]);
-check(`POST_TEXTS.md holds 4 drafted texts (found ${quoteTexts.length})`, quoteTexts.length === 4);
-check("all 4 drafted texts are distinct", new Set(quoteTexts).size === quoteTexts.length);
-for (const [i, text] of quoteTexts.entries()) {
-  check(`text ${i + 1} carries make.fun`, text.includes("make.fun"));
-  check(`text ${i + 1} tags @makefunai`, text.includes("@makefunai"));
-  if (PLAY_CODE) {
-    check(`text ${i + 1} carries the play code`, text.includes(PLAY_CODE));
-    check(`text ${i + 1} fits X (${text.length}/280)`, text.length <= 280);
-  } else {
-    // Leave headroom for " makefun-xxx-yyy-zzz" appended before posting.
-    check(`text ${i + 1} leaves room for the play code (${text.length}/245)`, text.length <= 245);
-  }
-}
-for (const id of POOL_IDS) {
-  check(`pool post ${id} is named in POST_TEXTS.md`, textsMd.includes(`status/${id}`));
-  check(`pool post ${id} is at or above the floor`, id >= FLOOR_ID);
-}
-
-// --- Optional copy of POSTS.json to the output directory ---
-const outDir = process.env.MAKEFUN_OUTPUT_DIR;
-if (outDir) {
-  mkdirSync(outDir, { recursive: true });
-  copyFileSync(join(here, "POSTS.json"), join(outDir, "POSTS.json"));
-  console.log(`NOTE  POSTS.json copied to ${outDir}`);
-}
-
-console.log(failed === 0 ? `OK  ${passed} checks passed` : `FAILED  ${failed} of ${passed + failed} checks`);
-process.exit(failed === 0 ? 0 : 1);
